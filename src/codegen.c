@@ -366,6 +366,36 @@ static bool contains_index(const Expr *e) {
     }
 }
 
+/* Conditions are emitted without one redundant outer pair of parentheses:
+ * clang's -Wparentheses-equality flags `if ((a == b))`. */
+static void gen_cond(CG *g, const Expr *e) {
+    StrBuf saved = g->out;
+    g->out = (StrBuf){0};
+    gen_expr(g, e);
+    char *c = sb_take(&g->out);
+    g->out = saved;
+    size_t n = strlen(c);
+    bool strip = n >= 2 && c[0] == '(' && c[n - 1] == ')';
+    if (strip) { /* only if the first '(' closes at the very end */
+        int depth = 0;
+        bool in_str = false;
+        for (size_t i = 0; i < n - 1; i++) {
+            if (in_str) {
+                if (c[i] == '\\') i++;
+                else if (c[i] == '"') in_str = false;
+            } else if (c[i] == '"') in_str = true;
+            else if (c[i] == '(') depth++;
+            else if (c[i] == ')' && --depth == 0) {
+                strip = false;
+                break;
+            }
+        }
+    }
+    if (strip) sb_putn(OUT, c + 1, n - 2);
+    else sb_puts(OUT, c);
+    free(c);
+}
+
 /* ---------------------------- statements ---------------------------- */
 
 static void gen_stmt(CG *g, const Stmt *s);
@@ -437,7 +467,7 @@ static void gen_stmt(CG *g, const Stmt *s) {
         const Stmt *cur = s;
         sb_puts(OUT, "if (");
         for (;;) {
-            gen_expr(g, cur->as.if_.cond);
+            gen_cond(g, cur->as.if_.cond);
             sb_puts(OUT, ") ");
             gen_block_body(g, cur->as.if_.then_);
             const Stmt *el = cur->as.if_.else_;
@@ -456,7 +486,7 @@ static void gen_stmt(CG *g, const Stmt *s) {
     }
     case S_WHILE:
         sb_puts(OUT, "while (");
-        gen_expr(g, s->as.while_.cond);
+        gen_cond(g, s->as.while_.cond);
         sb_puts(OUT, ") ");
         gen_block_body(g, s->as.while_.body);
         sb_putc(OUT, '\n');
