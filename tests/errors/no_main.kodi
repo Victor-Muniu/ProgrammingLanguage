@@ -1,0 +1,2 @@
+// expect-error: program has no entry point
+fn helper() {}

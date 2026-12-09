@@ -1,0 +1,2 @@
+// expect-error: use 'not' for logical negation
+fn main() { print(!true); }

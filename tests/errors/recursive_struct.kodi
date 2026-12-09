@@ -1,0 +1,3 @@
+// expect-error: contains itself by value
+struct Node { next: Node }
+fn main() {}

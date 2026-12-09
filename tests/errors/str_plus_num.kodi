@@ -1,0 +1,2 @@
+// expect-error: convert with str(...) first
+fn main() { print("KES " + 100); }

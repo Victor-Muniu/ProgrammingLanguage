@@ -1,0 +1,2 @@
+// expect-error: mismatched types: variable declaration expects 'int', found 'str'
+fn main() { let x: int = "ten"; print(x); }
