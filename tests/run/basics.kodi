@@ -1,0 +1,55 @@
+// arithmetic, precedence, folding, strings, control flow
+const GREETING = "Habari";
+const SQUARES: [int] = [1, 4, 9, 16];
+
+fn fib(n: int) -> int {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn classify(x: int) -> str {
+    if x < 0 {
+        return "negative";
+    } elif x == 0 {
+        return "zero";
+    } else {
+        return "positive";
+    }
+}
+
+fn main() {
+    print(GREETING + ", dunia!");
+    print(1 + 2 * 3, " ", (1 + 2) * 3, " ", 7 / 2, " ", 7 % 3, " ", 7.0 / 2);
+    print(-5 + 2, " ", not true, " ", 3 < 4 and 4 < 5, " ", 1 > 2 or false);
+    print(fib(20));
+    print(classify(-3), " ", classify(0), " ", classify(9));
+
+    var total = 0;
+    for i in 0..len(SQUARES) {
+        total += SQUARES[i];
+    }
+    print("sum of squares: ", total);
+
+    var n = 0;
+    while true {
+        n += 1;
+        if n % 2 == 0 { continue; }
+        if n > 7 { break; }
+        write(n, ",");
+    }
+    print();
+
+    let x = 10;
+    {
+        let x = x + 1;  // shadows, initialised from the outer x
+        print("inner ", x);
+    }
+    print("outer ", x);
+
+    var s = "a";
+    s += "b";
+    print(s, " ", len(s), " ", "abc" < "abd", " ", "x" == "x");
+    print(str(42) + str(2.5) + str(true));
+}

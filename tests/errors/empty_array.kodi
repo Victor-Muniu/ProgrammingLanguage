@@ -1,0 +1,2 @@
+// expect-error: cannot infer the type of an empty array literal
+fn main() { let xs = []; print(len(xs)); }

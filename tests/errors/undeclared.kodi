@@ -1,0 +1,2 @@
+// expect-error: use of undeclared identifier 'salary'
+fn main() { print(salary); }

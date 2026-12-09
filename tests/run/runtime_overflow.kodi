@@ -1,0 +1,6 @@
+// expect-runtime-error: integer overflow
+fn main() {
+    var x = 9_223_372_036_854_775_000;
+    for _i in 0..10 { x += 100; }
+    print(x);
+}

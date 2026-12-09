@@ -1,0 +1,320 @@
+// =====================================================================
+//  kenya_paye.kodi - Kenyan payroll statutory deductions, written in Kodi
+// =====================================================================
+//
+//  Computes, for a monthly salary, every deduction an employer in Kenya
+//  must withhold, following:
+//
+//   * Income Tax Act (Cap. 470), Third Schedule - PAYE bands as amended by
+//     the Finance Act 2023 (10% / 25% / 30% / 32.5% / 35%), personal relief
+//     KES 2,400 p.m., insurance relief 15% of premiums capped at 5,000 p.m.
+//   * Tax Laws (Amendment) Act 2024 (from 27 Dec 2024): SHIF contributions
+//     and the Affordable Housing Levy are deductible before PAYE; registered
+//     pension (incl. NSSF) deduction cap raised to KES 30,000 p.m.; mortgage
+//     interest cap KES 30,000 p.m.; post-retirement medical fund KES 15,000 p.m.
+//   * NSSF Act 2013 - 6% employee + 6% employer, Tier I up to the Lower
+//     Earnings Limit, Tier II up to the Upper Earnings Limit (year-4 rates,
+//     from February 2026: LEL 9,000, UEL 108,000).
+//   * Social Health Insurance Act 2023 - SHIF at 2.75% of gross, min KES 300.
+//   * Affordable Housing Act 2024 - levy of 1.5% employee + 1.5% employer.
+//
+//  Usage:
+//    kenya_paye                                   sample company payroll
+//    kenya_paye GROSS [PENSION MORTGAGE_INTEREST INSURANCE_PREMIUM PRMF]
+//    kenya_paye --raw GROSS [...]                 one machine-readable line
+//
+//  All rates live in the constants below so a new Finance Act is a one-line
+//  change.
+
+// ---------------------------- statutory parameters ----------------------------
+
+const PAYE_BAND_UPPER: [num] = [24_000, 32_333, 500_000, 800_000];
+const PAYE_BAND_RATE:  [num] = [0.10,   0.25,   0.30,    0.325];
+const PAYE_TOP_RATE = 0.35;
+
+const PERSONAL_RELIEF = 2_400.0;
+const INSURANCE_RELIEF_RATE = 0.15;
+const INSURANCE_RELIEF_CAP = 5_000.0;
+
+const NSSF_RATE = 0.06;
+const NSSF_LEL = 9_000.0;    // Lower Earnings Limit (Tier I ceiling)
+const NSSF_UEL = 108_000.0;  // Upper Earnings Limit (Tier II ceiling)
+
+const SHIF_RATE = 0.0275;
+const SHIF_MINIMUM = 300.0;
+
+const AHL_RATE = 0.015;
+
+const PENSION_DEDUCTION_CAP = 30_000.0;   // NSSF + registered pension, combined
+const MORTGAGE_INTEREST_CAP = 30_000.0;
+const PRMF_CAP = 15_000.0;                // post-retirement medical fund
+
+// ---------------------------- data model ----------------------------
+
+struct Employee {
+    name: str,
+    pin: str,
+    gross: num,               // basic pay + taxable allowances + benefits
+    pension: num,             // voluntary registered pension, via payroll
+    mortgage_interest: num,   // owner-occupied mortgage interest paid
+    insurance_premium: num,   // life / education / health policy premiums
+    prmf: num,                // post-retirement medical fund contribution
+}
+
+struct NssfSplit {
+    tier1: num,
+    tier2: num,
+}
+
+struct Payslip {
+    emp: Employee,
+    nssf: NssfSplit,
+    nssf_total: num,
+    shif: num,
+    ahl: num,
+    pension_allowed: num,
+    mortgage_allowed: num,
+    prmf_allowed: num,
+    taxable: num,
+    tax_before_relief: num,
+    personal_relief: num,
+    insurance_relief: num,
+    paye: num,
+    total_deductions: num,
+    net: num,
+    employer_nssf: num,
+    employer_ahl: num,
+}
+
+// ---------------------------- statutory computations ----------------------------
+
+fn nssf(gross: num) -> NssfSplit {
+    let tier1 = NSSF_RATE * min(gross, NSSF_LEL);
+    let tier2 = NSSF_RATE * max(0, min(gross, NSSF_UEL) - NSSF_LEL);
+    return NssfSplit { tier1: round(tier1, 2), tier2: round(tier2, 2) };
+}
+
+fn shif(gross: num) -> num {
+    return round(max(gross * SHIF_RATE, SHIF_MINIMUM), 2);
+}
+
+fn housing_levy(gross: num) -> num {
+    return round(gross * AHL_RATE, 2);
+}
+
+// Progressive tax over the graduated bands of the Third Schedule.
+fn band_tax(taxable: num) -> num {
+    var tax = 0.0;
+    var lower = 0.0;
+    for i in 0..len(PAYE_BAND_UPPER) {
+        let upper = PAYE_BAND_UPPER[i];
+        if taxable <= lower {
+            return tax;
+        }
+        tax += (min(taxable, upper) - lower) * PAYE_BAND_RATE[i];
+        lower = upper;
+    }
+    if taxable > lower {
+        tax += (taxable - lower) * PAYE_TOP_RATE;
+    }
+    return tax;
+}
+
+fn compute(e: Employee) -> Payslip {
+    let n = nssf(e.gross);
+    let nssf_total = n.tier1 + n.tier2;
+    let sh = shif(e.gross);
+    let ahl = housing_levy(e.gross);
+
+    // allowable deductions (each capped by statute)
+    let pension_allowed = min(nssf_total + e.pension, PENSION_DEDUCTION_CAP);
+    let mortgage_allowed = min(e.mortgage_interest, MORTGAGE_INTEREST_CAP);
+    let prmf_allowed = min(e.prmf, PRMF_CAP);
+
+    let taxable = max(0, e.gross - pension_allowed - sh - ahl - mortgage_allowed - prmf_allowed);
+    let tax = round(band_tax(taxable), 2);
+    let insurance_relief = round(min(e.insurance_premium * INSURANCE_RELIEF_RATE, INSURANCE_RELIEF_CAP), 2);
+
+    // reliefs are not refundable: PAYE never goes below zero
+    let personal_relief = min(PERSONAL_RELIEF, tax);
+    let paye = max(0, tax - personal_relief - insurance_relief);
+
+    let total = nssf_total + sh + ahl + paye + e.pension + e.prmf;
+    return Payslip {
+        emp: e,
+        nssf: n,
+        nssf_total: nssf_total,
+        shif: sh,
+        ahl: ahl,
+        pension_allowed: pension_allowed,
+        mortgage_allowed: mortgage_allowed,
+        prmf_allowed: prmf_allowed,
+        taxable: taxable,
+        tax_before_relief: tax,
+        personal_relief: personal_relief,
+        insurance_relief: min(insurance_relief, tax - personal_relief),
+        paye: paye,
+        total_deductions: total,
+        net: e.gross - total,
+        employer_nssf: nssf_total,
+        employer_ahl: ahl,
+    };
+}
+
+// ---------------------------- presentation ----------------------------
+
+const W = 48;
+
+fn line(label: str, amount: num) {
+    print("  ", rpad(label, 32), lpad(money(amount), 14));
+}
+
+fn rule(c: str) {
+    var s = "";
+    for _i in 0..W {
+        s += c;
+    }
+    print(s);
+}
+
+fn print_payslip(p: Payslip) {
+    rule("=");
+    print("  PAYSLIP - ", p.emp.name);
+    print("  KRA PIN: ", p.emp.pin);
+    rule("-");
+    line("Gross pay", p.emp.gross);
+    rule("-");
+    print("  Statutory deductions");
+    line("  NSSF Tier I", p.nssf.tier1);
+    line("  NSSF Tier II", p.nssf.tier2);
+    line("  SHIF (2.75%)", p.shif);
+    line("  Housing Levy (1.5%)", p.ahl);
+    rule("-");
+    print("  PAYE computation");
+    line("  Allowable pension (incl. NSSF)", p.pension_allowed);
+    if p.mortgage_allowed > 0 {
+        line("  Mortgage interest", p.mortgage_allowed);
+    }
+    if p.prmf_allowed > 0 {
+        line("  Post-retirement medical fund", p.prmf_allowed);
+    }
+    line("  Taxable pay", p.taxable);
+    line("  Tax on taxable pay", p.tax_before_relief);
+    line("  Less personal relief", p.personal_relief);
+    if p.insurance_relief > 0 {
+        line("  Less insurance relief", p.insurance_relief);
+    }
+    line("  PAYE", p.paye);
+    rule("-");
+    if p.emp.pension > 0 {
+        line("Voluntary pension", p.emp.pension);
+    }
+    if p.emp.prmf > 0 {
+        line("Medical fund contribution", p.emp.prmf);
+    }
+    line("Total deductions", p.total_deductions);
+    line("NET PAY", p.net);
+    rule("-");
+    print("  Employer contributions (not deducted)");
+    line("  NSSF (employer match)", p.employer_nssf);
+    line("  Housing Levy (employer)", p.employer_ahl);
+    rule("=");
+    print("");
+}
+
+fn print_register(slips: [Payslip]) {
+    print("PAYROLL REGISTER");
+    print(rpad("Employee", 18), lpad("Gross", 13), lpad("NSSF", 10), lpad("SHIF", 10),
+          lpad("AHL", 10), lpad("PAYE", 12), lpad("Net", 13));
+    var g = 0.0;
+    var n = 0.0;
+    var s = 0.0;
+    var a = 0.0;
+    var t = 0.0;
+    var net = 0.0;
+    var employer = 0.0;
+    for i in 0..len(slips) {
+        let p = slips[i];
+        print(rpad(p.emp.name, 18), lpad(money(p.emp.gross), 13), lpad(money(p.nssf_total), 10),
+              lpad(money(p.shif), 10), lpad(money(p.ahl), 10), lpad(money(p.paye), 12),
+              lpad(money(p.net), 13));
+        g += p.emp.gross;
+        n += p.nssf_total;
+        s += p.shif;
+        a += p.ahl;
+        t += p.paye;
+        net += p.net;
+        employer += p.employer_nssf + p.employer_ahl;
+    }
+    print(rpad("TOTAL", 18), lpad(money(g), 13), lpad(money(n), 10), lpad(money(s), 10),
+          lpad(money(a), 10), lpad(money(t), 12), lpad(money(net), 13));
+    print("");
+    print("Remittances due by the 9th of next month:");
+    print("  KRA  (PAYE)                  ", lpad(money(t), 14));
+    print("  KRA  (Housing Levy, 2 x 1.5%)", lpad(money(a * 2), 14));
+    print("  NSSF (employee + employer)   ", lpad(money(n * 2), 14));
+    print("  SHA  (SHIF)                  ", lpad(money(s), 14));
+    print("Total employer cost on top of gross: ", money(employer));
+}
+
+fn employee(name: str, pin: str, gross: num) -> Employee {
+    return Employee {
+        name: name, pin: pin, gross: gross,
+        pension: 0, mortgage_interest: 0, insurance_premium: 0, prmf: 0,
+    };
+}
+
+fn sample_company() {
+    var staff: [Employee] = [];
+    push(staff, employee("Achieng Otieno", "A012345678B", 18_000));
+    push(staff, employee("Kamau Njoroge", "A023456789C", 45_000));
+    push(staff, employee("Wanjiru Mwangi", "A034567890D", 100_000));
+
+    var senior = employee("Mutua Kilonzo", "A045678901E", 350_000);
+    senior.pension = 20_000;
+    senior.mortgage_interest = 25_000;
+    senior.insurance_premium = 10_000;
+    push(staff, senior);
+
+    var exec = employee("Fatuma Hassan", "A056789012F", 1_200_000);
+    exec.pension = 40_000;
+    exec.prmf = 15_000;
+    push(staff, exec);
+
+    var slips: [Payslip] = [];
+    for i in 0..len(staff) {
+        push(slips, compute(staff[i]));
+    }
+    print_payslip(slips[2]);
+    print_payslip(slips[3]);
+    print_register(slips);
+}
+
+fn from_args(first: int) -> Employee {
+    var e = employee("Employee", "-", arg_num(first, 0));
+    e.pension = arg_num(first + 1, 0);
+    e.mortgage_interest = arg_num(first + 2, 0);
+    e.insurance_premium = arg_num(first + 3, 0);
+    e.prmf = arg_num(first + 4, 0);
+    return e;
+}
+
+fn main() -> int {
+    if arg_count() == 0 {
+        sample_company();
+        return 0;
+    }
+    if arg_str(1, "") == "--raw" {
+        let p = compute(from_args(2));
+        print(fmt(p.emp.gross, 2), " ", fmt(p.nssf_total, 2), " ", fmt(p.shif, 2), " ", fmt(p.ahl, 2),
+              " ", fmt(p.taxable, 2), " ", fmt(p.paye, 2), " ", fmt(p.net, 2));
+        return 0;
+    }
+    let e = from_args(1);
+    if e.gross <= 0 {
+        print("usage: kenya_paye GROSS [PENSION MORTGAGE_INTEREST INSURANCE_PREMIUM PRMF]");
+        return 2;
+    }
+    print_payslip(compute(e));
+    return 0;
+}

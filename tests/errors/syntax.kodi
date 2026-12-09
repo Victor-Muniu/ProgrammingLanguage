@@ -1,0 +1,2 @@
+// expect-error: expected ';' after variable declaration
+fn main() { let x = 1 print(x); }

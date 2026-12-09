@@ -1,0 +1,9 @@
+fn main() {
+    print(money(1234567.891), " ", money(-0.004), " ", money(999.995), " ", money(0));
+    print(fmt(3.14159, 3), " ", fmt(2, 2), " ", round(1.005, 2), " ", round(2.5));
+    print("[", lpad("ab", 5), "] [", rpad("ab", 5), "] [", lpad("toolong", 3), "]");
+    print(min(3, 7), " ", max(3, 7.5), " ", abs(-4), " ", abs(-4.5));
+    print(floor(2.7), " ", ceil(2.1), " ", pow(2, 10), " ", sqrt(144));
+    print(to_int(9.99), " ", to_num(3) / 2, " ", arg_count(), " ", arg_num(5, 42), " ", arg_str(9, "dflt"));
+    assert(1 + 1 == 2, "math works");
+}

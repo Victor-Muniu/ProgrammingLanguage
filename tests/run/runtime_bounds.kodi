@@ -1,0 +1,9 @@
+// expect-runtime-error: index 3 is out of bounds for array of length 3
+fn main() {
+    let xs = [1, 2, 3];
+    var i = 0;
+    while i <= 3 {
+        print(xs[i]);
+        i += 1;
+    }
+}

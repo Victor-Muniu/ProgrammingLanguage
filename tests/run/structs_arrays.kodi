@@ -1,0 +1,42 @@
+struct Point { x: num, y: num }
+struct Shape { name: str, pts: [Point] }
+
+fn area(s: Shape) -> num {
+    // shoelace formula
+    var a = 0.0;
+    let n = len(s.pts);
+    for i in 0..n {
+        let p = s.pts[i];
+        let q = s.pts[(i + 1) % n];
+        a += p.x * q.y - q.x * p.y;
+    }
+    return abs(a) / 2;
+}
+
+fn main() {
+    var sq = Shape { name: "square", pts: [] };
+    push(sq.pts, Point { x: 0, y: 0 });
+    push(sq.pts, Point { x: 4, y: 0 });
+    push(sq.pts, Point { x: 4, y: 4 });
+    push(sq.pts, Point { x: 0, y: 4 });
+    print(sq.name, " area = ", area(sq));
+
+    // arrays are references; structs are values
+    let alias = sq.pts;
+    alias[0].x = -4;
+    print("after alias write: ", area(sq));
+    var copy = sq.pts[1];
+    copy.x = 100;
+    print("struct copy untouched: ", sq.pts[1].x);
+
+    var grid: [[int]] = [];
+    for r in 0..3 {
+        var row: [int] = [];
+        for c in 0..3 { push(row, r * 3 + c); }
+        push(grid, row);
+    }
+    grid[1][1] *= 10;
+    print(grid[1][1], " ", grid[2][2], " ", len(grid));
+    let mixed = [1, 2.5, 3];
+    print(mixed[0] + mixed[2]);
+}

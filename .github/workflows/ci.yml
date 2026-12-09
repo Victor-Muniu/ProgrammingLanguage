@@ -1,0 +1,58 @@
+name: build-and-test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        cc: [gcc, clang]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the Kodi compiler (kodic)
+        run: make CC=${{ matrix.cc }}
+
+      - name: Compiler info
+        run: |
+          ./build/kodic --version
+          ls -l build/kodic
+          file build/kodic
+
+      - name: Test suite (language tests, error tests, PAYE differential test)
+        run: PAYE_CASES=2000 ./tests/run_tests.sh
+        env:
+          CC: ${{ matrix.cc }}
+
+      - name: Compile the Kenyan PAYE program (every compiler phase shown)
+        run: KODI_CC=${{ matrix.cc }} make paye
+
+      - name: Run the payroll
+        run: |
+          ./build/kenya_paye | tee payroll.txt
+          ./build/kenya_paye 150000 10000 0 5000 | tee -a payroll.txt
+          {
+            echo '## Kodi compiler build'
+            echo '```'
+            ./build/kodic --version
+            echo '```'
+            echo '## Kenyan payroll produced by examples/kenya_paye.kodi'
+            echo '```'
+            cat payroll.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep generated C for inspection
+        run: ./build/kodic --emit-c examples/kenya_paye.kodi -o build/kenya_paye.c
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kodic-${{ matrix.cc }}
+          path: |
+            build/kodic
+            build/kenya_paye
+            build/kenya_paye.c
